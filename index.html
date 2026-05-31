@@ -46,11 +46,12 @@
             .message-bubble-right {
                 border-radius: 18px 18px 4px 18px;
             }
-            /* 关键：保留换行符和空格的文本样式 */
+            /* 关键：保留换行符但移除首尾空白 */
             .preserve-line-breaks {
                 white-space: pre-line;
                 word-wrap: break-word;
                 line-height: 1.5;
+                display: block;
             }
         }
     </style>
@@ -661,10 +662,10 @@
             console.log(`收到来自 ${fromUsername} 的消息:`, data);
             
             if (data.type === 'chat') {
-                // 普通聊天消息
+                // 普通聊天消息 - 关键：trim() 移除首尾空白
                 const message = {
                     sender: fromUsername,
-                    content: data.content,
+                    content: data.content.trim(), // 移除首尾空白
                     timestamp: data.timestamp,
                     isSystem: false
                 };
@@ -775,16 +776,17 @@
             });
         }
 
-        // 发送消息
+        // 发送消息 - 关键修复：trim() 移除首尾空白字符
         function sendMessage(e) {
             e.preventDefault();
             
+            // 关键：trim() 移除首尾空白字符，包括换行符和空格
             const content = messageInput.value.trim();
             if (!content) return;
             
             const message = {
                 sender: localUsername,
-                content: content,
+                content: content, // 已经 trim() 过了
                 timestamp: Date.now(),
                 isSystem: false
             };
@@ -803,7 +805,7 @@
                 if (hostConnection && hostConnection.open) {
                     hostConnection.send({
                         type: 'chat',
-                        content: content,
+                        content: content, // 发送 trim() 后的内容
                         timestamp: message.timestamp
                     });
                     
@@ -823,7 +825,7 @@
             messageInput.focus();
         }
 
-        // 渲染消息 - 关键：添加 preserve-line-breaks 类保留换行
+        // 渲染消息 - 关键：内容已经 trim() 过，不会有首尾空行
         function renderMessage(message) {
             // 移除初始提示
             const initialHint = messageList.querySelector('.text-center.text-gray-400');
