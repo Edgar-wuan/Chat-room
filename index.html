@@ -1,0 +1,1049 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebRTC 多人聊天室</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    <!-- 引入 PeerJS CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#3b82f6',
+                        secondary: '#64748b',
+                        success: '#10b981',
+                        danger: '#ef4444',
+                        warning: '#f59e0b',
+                        dark: '#1e293b',
+                        light: '#f8fafc'
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .content-auto {
+                content-visibility: auto;
+            }
+            .scrollbar-hide {
+                -ms-overflow-style: none;
+                scrollbar-width: none;
+            }
+            .scrollbar-hide::-webkit-scrollbar {
+                display: none;
+            }
+            .message-bubble-left {
+                border-radius: 18px 18px 18px 4px;
+            }
+            .message-bubble-right {
+                border-radius: 18px 18px 4px 18px;
+            }
+            /* 关键：保留换行符和空格的文本样式 */
+            .preserve-line-breaks {
+                white-space: pre-line;
+                word-wrap: break-word;
+                line-height: 1.5;
+            }
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-blue-50 to-indigo-100 min-h-screen font-sans">
+    <!-- 登录页面 -->
+    <div id="loginPage" class="flex items-center justify-center min-h-screen p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-8 transform transition-all duration-300 hover:shadow-3xl">
+            <div class="text-center mb-8">
+                <div class="inline-flex items-center justify-center w-16 h-16 rounded-full bg-primary/10 mb-4">
+                    <i class="fa fa-comments text-primary text-3xl"></i>
+                </div>
+                <h1 class="text-3xl font-bold text-dark mb-2">WebRTC 聊天室</h1>
+                <p class="text-secondary">真正的点对点加密聊天</p>
+            </div>
+            
+            <form id="loginForm" class="space-y-6">
+                <div>
+                    <label for="username" class="block text-sm font-medium text-gray-700 mb-2">设置你的账号名</label>
+                    <input type="text" id="username" placeholder="输入你想要的昵称" 
+                        class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:ring-2 focus:ring-primary focus:border-primary transition-all duration-200 outline-none"
+                        required minlength="2" maxlength="20">
+                </div>
+                
+                <div class="flex gap-4">
+                    <button type="button" id="createRoomBtn" 
+                        class="flex-1 bg-primary hover:bg-primary/90 text-white font-medium py-3 px-4 rounded-lg transition-all duration-200 transform hover:scale-[1.02] active:scale-[0.98] shadow-lg shadow-primary/20">
+                        <i class="fa fa-plus-circle mr-2"></i>创建房间
+                    </button>
+                    <button type="button" id="joinRoomBtn" 
+                        class="flex-1 bg-white hover:bg-gray-50 text-primary border border-primary font-medium py-3 px-4 rounded-lg transition-all duration-200 transform hover:scale-[1.02] active:scale-[0.98]">
+                        <i class="fa fa-sign-in mr-2"></i>加入房间
+                    </button>
+                </div>
+            </form>
+            
+            <div id="createRoomForm" class="hidden mt-6 space-y-4 pt-4 border-t border-gray-200">
+                <div>
+                    <label for="createRoomPassword" class="block text-sm font-medium text-gray-700 mb-2">设置房间密码</label>
+                    <input type="password" id="createRoomPassword" placeholder="输入房间密码" 
+                        class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:ring-2 focus:ring-primary focus:border-primary transition-all duration-200 outline-none"
+                        required minlength="4">
+                </div>
+                <button type="button" id="confirmCreateBtn" 
+                    class="w-full bg-success hover:bg-success/90 text-white font-medium py-3 px-4 rounded-lg transition-all duration-200 transform hover:scale-[1.02] active:scale-[0.98] shadow-lg shadow-success/20">
+                    <i class="fa fa-check-circle mr-2"></i>确认创建
+                </button>
+            </div>
+            
+            <div id="joinRoomForm" class="hidden mt-6 space-y-4 pt-4 border-t border-gray-200">
+                <div>
+                    <label for="joinRoomId" class="block text-sm font-medium text-gray-700 mb-2">房间号</label>
+                    <input type="text" id="joinRoomId" placeholder="输入6位房间号" 
+                        class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:ring-2 focus:ring-primary focus:border-primary transition-all duration-200 outline-none"
+                        required maxlength="6">
+                </div>
+                <div>
+                    <label for="joinRoomPassword" class="block text-sm font-medium text-gray-700 mb-2">房间密码</label>
+                    <input type="password" id="joinRoomPassword" placeholder="输入房间密码" 
+                        class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:ring-2 focus:ring-primary focus:border-primary transition-all duration-200 outline-none"
+                        required>
+                </div>
+                <button type="button" id="confirmJoinBtn" 
+                    class="w-full bg-primary hover:bg-primary/90 text-white font-medium py-3 px-4 rounded-lg transition-all duration-200 transform hover:scale-[1.02] active:scale-[0.98] shadow-lg shadow-primary/20">
+                    <i class="fa fa-sign-in mr-2"></i>确认加入
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 聊天页面 -->
+    <div id="chatPage" class="hidden min-h-screen flex flex-col">
+        <!-- 顶部导航栏 -->
+        <header class="bg-white shadow-md py-3 px-4 flex items-center justify-between z-10">
+            <div class="flex items-center">
+                <button id="backBtn" class="mr-3 text-gray-600 hover:text-primary transition-colors">
+                    <i class="fa fa-arrow-left text-xl"></i>
+                </button>
+                <div>
+                    <h2 id="roomTitle" class="text-lg font-bold text-dark">房间号: <span id="currentRoomId"></span></h2>
+                    <p id="roomStatus" class="text-xs text-secondary">连接中...</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-3">
+                <button id="copyRoomInfoBtn" class="text-gray-600 hover:text-primary transition-colors p-2 rounded-full hover:bg-gray-100" title="复制房间信息">
+                    <i class="fa fa-copy"></i>
+                </button>
+                <div class="relative">
+                    <button id="userMenuBtn" class="flex items-center gap-2 text-gray-700 hover:text-primary transition-colors">
+                        <div class="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-primary font-medium">
+                            <span id="userAvatar">U</span>
+                        </div>
+                        <span id="currentUsername" class="hidden sm:inline font-medium"></span>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- 主内容区 -->
+        <div class="flex flex-1 overflow-hidden">
+            <!-- 侧边栏 - 在线用户 -->
+            <aside id="sidebar" class="w-64 bg-white border-r border-gray-200 flex flex-col hidden md:flex">
+                <div class="p-4 border-b border-gray-200">
+                    <h3 class="font-semibold text-dark flex items-center">
+                        <i class="fa fa-users mr-2 text-primary"></i>在线用户
+                        <span id="onlineCount" class="ml-2 bg-primary/10 text-primary text-xs px-2 py-0.5 rounded-full">0</span>
+                    </h3>
+                </div>
+                <div id="userList" class="flex-1 overflow-y-auto scrollbar-hide p-2 space-y-1">
+                    <!-- 用户列表将在这里动态生成 -->
+                </div>
+            </aside>
+
+            <!-- 聊天区域 -->
+            <main class="flex-1 flex flex-col bg-gray-50">
+                <!-- 搜索栏 -->
+                <div class="p-3 bg-white border-b border-gray-200">
+                    <div class="relative">
+                        <input type="text" id="searchMessage" placeholder="搜索聊天记录..." 
+                            class="w-full pl-10 pr-4 py-2 rounded-lg border border-gray-300 focus:ring-2 focus:ring-primary focus:border-primary transition-all duration-200 outline-none text-sm">
+                        <i class="fa fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400"></i>
+                        <button id="clearSearchBtn" class="hidden absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600">
+                            <i class="fa fa-times-circle"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 消息列表 -->
+                <div id="messageList" class="flex-1 overflow-y-auto scrollbar-hide p-4 space-y-4">
+                    <!-- 消息将在这里动态生成 -->
+                    <div class="text-center text-gray-400 text-sm py-8">
+                        <i class="fa fa-comments-o text-4xl mb-3 block opacity-50"></i>
+                        <p>房间已连接，开始聊天吧！</p>
+                    </div>
+                </div>
+
+                <!-- 输入区域 - 完美对齐 + 多行支持 -->
+                <div class="bg-white border-t border-gray-200 p-4">
+                    <form id="messageForm" class="flex items-end gap-3">
+                        <div class="flex-1 relative">
+                            <textarea id="messageInput" rows="1" placeholder="输入消息... (Enter换行，Ctrl+Enter发送)" 
+                                class="w-full px-4 py-3 rounded-xl border border-gray-300 focus:ring-2 focus:ring-primary focus:border-primary transition-all duration-200 outline-none resize-none min-h-[52px] max-h-[200px]"
+                                maxlength="5000"></textarea>
+                        </div>
+                        <button type="submit" id="sendBtn" 
+                            class="bg-primary hover:bg-primary/90 text-white font-medium py-3 px-6 rounded-xl transition-all duration-200 transform hover:scale-[1.02] active:scale-[0.98] shadow-lg shadow-primary/20 flex items-center h-[52px]">
+                            <i class="fa fa-paper-plane mr-2"></i>
+                            <span>发送</span>
+                        </button>
+                    </form>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <!-- 通知提示 -->
+    <div id="notification" class="fixed top-4 right-4 z-50 transform translate-x-full transition-transform duration-300">
+        <div class="bg-white rounded-lg shadow-lg p-4 flex items-center gap-3 max-w-sm">
+            <div id="notificationIcon" class="w-8 h-8 rounded-full flex items-center justify-center">
+                <i class="fa fa-info-circle"></i>
+            </div>
+            <div>
+                <p id="notificationTitle" class="font-medium text-dark"></p>
+                <p id="notificationMessage" class="text-sm text-gray-600"></p>
+            </div>
+            <button id="closeNotification" class="text-gray-400 hover:text-gray-600 ml-auto">
+                <i class="fa fa-times"></i>
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // 全局变量
+        let localUsername = '';
+        let currentRoomId = '';
+        let currentRoomPassword = '';
+        let peer = null; // PeerJS 实例
+        let hostConnection = null; // 与房主的连接（非房主用户使用）
+        let guestConnections = {}; // 与访客的连接（房主使用）
+        let messages = []; // 存储所有消息
+        let users = []; // 存储所有在线用户
+        let isHost = false; // 是否是房间创建者
+        let hostUsername = ''; // 房主用户名
+        let suppressLeaveNotification = false; // 抑制离开房间通知
+
+        // DOM元素
+        const loginPage = document.getElementById('loginPage');
+        const chatPage = document.getElementById('chatPage');
+        const loginForm = document.getElementById('loginForm');
+        const usernameInput = document.getElementById('username');
+        const createRoomBtn = document.getElementById('createRoomBtn');
+        const joinRoomBtn = document.getElementById('joinRoomBtn');
+        const createRoomForm = document.getElementById('createRoomForm');
+        const joinRoomForm = document.getElementById('joinRoomForm');
+        const confirmCreateBtn = document.getElementById('confirmCreateBtn');
+        const confirmJoinBtn = document.getElementById('confirmJoinBtn');
+        const createRoomPasswordInput = document.getElementById('createRoomPassword');
+        const joinRoomIdInput = document.getElementById('joinRoomId');
+        const joinRoomPasswordInput = document.getElementById('joinRoomPassword');
+        const backBtn = document.getElementById('backBtn');
+        const currentRoomIdElement = document.getElementById('currentRoomId');
+        const currentUsernameElement = document.getElementById('currentUsername');
+        const userAvatarElement = document.getElementById('userAvatar');
+        const roomStatusElement = document.getElementById('roomStatus');
+        const copyRoomInfoBtn = document.getElementById('copyRoomInfoBtn');
+        const messageList = document.getElementById('messageList');
+        const messageForm = document.getElementById('messageForm');
+        const messageInput = document.getElementById('messageInput');
+        const sendBtn = document.getElementById('sendBtn');
+        const searchMessageInput = document.getElementById('searchMessage');
+        const clearSearchBtn = document.getElementById('clearSearchBtn');
+        const userList = document.getElementById('userList');
+        const onlineCountElement = document.getElementById('onlineCount');
+        const notification = document.getElementById('notification');
+        const notificationIcon = document.getElementById('notificationIcon');
+        const notificationTitle = document.getElementById('notificationTitle');
+        const notificationMessage = document.getElementById('notificationMessage');
+        const closeNotification = document.getElementById('closeNotification');
+
+        // 初始化
+        document.addEventListener('DOMContentLoaded', () => {
+            // 自动调整文本域高度
+            messageInput.addEventListener('input', autoResizeTextarea);
+            
+            // 关键：键盘事件处理 - Enter换行，Ctrl+Enter发送
+            messageInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    if (e.ctrlKey || e.metaKey) {
+                        // Ctrl+Enter 或 Cmd+Enter 发送消息
+                        e.preventDefault();
+                        sendMessage(e);
+                    } else {
+                        // 仅 Enter 换行
+                        e.preventDefault();
+                        const start = messageInput.selectionStart;
+                        const end = messageInput.selectionEnd;
+                        const value = messageInput.value;
+                        
+                        // 在光标位置插入换行符
+                        messageInput.value = value.substring(0, start) + '\n' + value.substring(end);
+                        messageInput.selectionStart = messageInput.selectionEnd = start + 1;
+                        
+                        // 调整输入框高度
+                        autoResizeTextarea.call(messageInput);
+                    }
+                }
+            });
+            
+            // 表单提交事件（点击发送按钮）
+            messageForm.addEventListener('submit', sendMessage);
+            
+            // 登录页面事件
+            createRoomBtn.addEventListener('click', () => {
+                createRoomForm.classList.toggle('hidden');
+                joinRoomForm.classList.add('hidden');
+            });
+            
+            joinRoomBtn.addEventListener('click', () => {
+                joinRoomForm.classList.toggle('hidden');
+                createRoomForm.classList.add('hidden');
+            });
+            
+            confirmCreateBtn.addEventListener('click', createRoom);
+            confirmJoinBtn.addEventListener('click', joinRoom);
+            
+            // 聊天页面事件
+            backBtn.addEventListener('click', leaveRoom);
+            copyRoomInfoBtn.addEventListener('click', copyRoomInfo);
+            searchMessageInput.addEventListener('input', searchMessages);
+            clearSearchBtn.addEventListener('click', clearSearch);
+            
+            // 通知事件
+            closeNotification.addEventListener('click', hideNotification);
+        });
+
+        // 自动调整文本域高度
+        function autoResizeTextarea() {
+            this.style.height = 'auto';
+            this.style.height = Math.min(this.scrollHeight, 200) + 'px';
+        }
+
+        // 生成随机房间号
+        function generateRoomId() {
+            return Math.floor(100000 + Math.random() * 900000).toString();
+        }
+
+        // 创建房间
+        function createRoom() {
+            const username = usernameInput.value.trim();
+            const password = createRoomPasswordInput.value.trim();
+            
+            if (!username || username.length < 2) {
+                showNotification('错误', '用户名至少需要2个字符', 'danger');
+                return;
+            }
+            
+            if (!password || password.length < 4) {
+                showNotification('错误', '密码至少需要4个字符', 'danger');
+                return;
+            }
+            
+            localUsername = username;
+            currentRoomId = generateRoomId();
+            currentRoomPassword = password;
+            isHost = true;
+            hostUsername = localUsername; // 设置房主用户名
+            suppressLeaveNotification = false;
+            
+            // 初始化 PeerJS（房间号作为 Peer ID）
+            initializePeer(currentRoomId);
+        }
+
+        // 加入房间
+        function joinRoom() {
+            const username = usernameInput.value.trim();
+            const roomId = joinRoomIdInput.value.trim();
+            const password = joinRoomPasswordInput.value.trim();
+            
+            if (!username || username.length < 2) {
+                showNotification('错误', '用户名至少需要2个字符', 'danger');
+                return;
+            }
+            
+            if (!roomId || roomId.length !== 6) {
+                showNotification('错误', '请输入有效的6位房间号', 'danger');
+                return;
+            }
+            
+            if (!password) {
+                showNotification('错误', '请输入房间密码', 'danger');
+                return;
+            }
+            
+            localUsername = username;
+            currentRoomId = roomId;
+            currentRoomPassword = password;
+            isHost = false;
+            suppressLeaveNotification = false;
+            
+            // 初始化 PeerJS（使用随机 ID 作为加入者）
+            initializePeer(`guest_${Math.random().toString(36).substr(2, 9)}`);
+        }
+
+        // 初始化 PeerJS
+        function initializePeer(peerId) {
+            // 创建 Peer 实例，使用官方公共信令服务器
+            peer = new Peer(peerId, {
+                debug: 2 // 0: 无日志, 1: 错误, 2: 警告和错误, 3: 所有日志
+            });
+
+            // Peer 连接成功
+            peer.on('open', (id) => {
+                console.log('Peer 连接成功，ID:', id);
+                
+                // 切换到聊天页面
+                showChatPage();
+                
+                if (isHost) {
+                    // 房主：等待其他人加入
+                    roomStatusElement.textContent = '已连接，等待其他人加入...';
+                    roomStatusElement.classList.remove('text-yellow-500');
+                    roomStatusElement.classList.add('text-success');
+                    
+                    // 添加自己到用户列表
+                    users = [localUsername];
+                    updateUserList();
+                    
+                    showNotification('成功', `已创建房间 ${currentRoomId}`, 'success');
+                } else {
+                    // 加入者：连接到房主
+                    connectToHost();
+                }
+            });
+
+            // 收到新的连接请求（只有房主会收到）
+            peer.on('connection', (conn) => {
+                if (!isHost) return; // 非房主不接受连接请求
+                
+                handleGuestConnection(conn);
+            });
+
+            // 连接错误
+            peer.on('error', (err) => {
+                console.error('Peer 错误:', err);
+                
+                if (err.type === 'unavailable-id') {
+                    showNotification('错误', '房间号已被占用，请重试', 'danger');
+                } else if (err.type === 'peer-unavailable') {
+                    showNotification('错误', '房间不存在或房主已离线', 'danger');
+                } else {
+                    showNotification('错误', `连接失败: ${err.message}`, 'danger');
+                }
+                
+                // 返回登录页面
+                suppressLeaveNotification = true;
+                chatPage.classList.add('hidden');
+                loginPage.classList.remove('hidden');
+            });
+        }
+
+        // 连接到房主（非房主用户使用）
+        function connectToHost() {
+            roomStatusElement.textContent = '正在连接到房间...';
+            
+            // 连接到房主（房主的 Peer ID 就是房间号）
+            const conn = peer.connect(currentRoomId, {
+                reliable: true,
+                metadata: {
+                    username: localUsername,
+                    password: currentRoomPassword
+                }
+            });
+
+            // 连接成功
+            conn.on('open', () => {
+                console.log('已连接到房主');
+                hostConnection = conn;
+                
+                // 处理房主发送的消息
+                conn.on('data', (data) => {
+                    handleHostMessage(data);
+                });
+
+                // 连接关闭
+                conn.on('close', () => {
+                    console.log('与房主的连接已关闭');
+                    
+                    // 显示房主退出提示
+                    showNotification('提示', '房主已退出房间，会话结束', 'danger');
+                    
+                    // 离开房间
+                    suppressLeaveNotification = true;
+                    leaveRoom();
+                });
+
+                // 连接错误
+                conn.on('error', (err) => {
+                    console.error('连接错误:', err);
+                    showNotification('错误', '连接房间失败，请重试', 'danger');
+                    suppressLeaveNotification = true;
+                    leaveRoom();
+                });
+            });
+
+            // 连接错误
+            conn.on('error', (err) => {
+                console.error('连接错误:', err);
+                showNotification('错误', '连接房间失败，请重试', 'danger');
+                suppressLeaveNotification = true;
+                leaveRoom();
+            });
+        }
+
+        // 处理访客连接（房主使用）
+        function handleGuestConnection(conn) {
+            const guestUsername = conn.metadata.username;
+            const guestPassword = conn.metadata.password;
+            
+            console.log(`收到来自 ${guestUsername} 的连接请求`);
+
+            // 验证密码
+            if (guestPassword !== currentRoomPassword) {
+                // 等待连接打开后再发送错误消息
+                conn.on('open', () => {
+                    conn.send({
+                        type: 'error',
+                        message: '房间密码错误'
+                    });
+                    conn.close();
+                });
+                return;
+            }
+
+            // 连接成功打开后再进行后续操作
+            conn.on('open', () => {
+                console.log(`与 ${guestUsername} 的连接已打开`);
+                
+                // 保存连接
+                guestConnections[guestUsername] = conn;
+
+                // 收到访客消息
+                conn.on('data', (data) => {
+                    handleGuestMessage(data, guestUsername);
+                });
+
+                // 连接关闭
+                conn.on('close', () => {
+                    console.log(`与 ${guestUsername} 的连接已关闭`);
+                    handleGuestLeave(guestUsername);
+                });
+
+                // 连接错误
+                conn.on('error', (err) => {
+                    console.error(`与 ${guestUsername} 的连接错误:`, err);
+                    handleGuestLeave(guestUsername);
+                });
+
+                // 1. 向新访客发送房间信息（包含房主用户名）
+                conn.send({
+                    type: 'room_info',
+                    users: [...users], // 当前所有在线用户
+                    messages: [...messages], // 所有历史消息
+                    host: hostUsername // 房主用户名
+                });
+
+                // 2. 添加新用户到列表
+                users.push(guestUsername);
+                updateUserList();
+
+                // 3. 通知所有现有用户有新用户加入
+                broadcastToGuests({
+                    type: 'user_joined',
+                    username: guestUsername
+                });
+
+                // 4. 发送系统消息
+                const systemMessage = {
+                    sender: '系统',
+                    content: `${guestUsername} 加入了房间`,
+                    timestamp: Date.now(),
+                    isSystem: true
+                };
+                messages.push(systemMessage);
+                renderMessage(systemMessage);
+
+                // 5. 广播系统消息给所有访客
+                broadcastToGuests({
+                    type: 'message',
+                    message: systemMessage
+                });
+            });
+        }
+
+        // 处理房主发送的消息（非房主用户使用）
+        function handleHostMessage(data) {
+            console.log('收到房主消息:', data);
+            
+            switch (data.type) {
+                case 'error':
+                    showNotification('错误', data.message, 'danger');
+                    if (data.message === '房间密码错误') {
+                        suppressLeaveNotification = true;
+                        leaveRoom();
+                    }
+                    break;
+                    
+                case 'room_info':
+                    // 收到房间信息，初始化
+                    roomStatusElement.textContent = '已连接';
+                    roomStatusElement.classList.remove('text-yellow-500');
+                    roomStatusElement.classList.add('text-success');
+                    
+                    // 保存房主用户名
+                    hostUsername = data.host;
+                    
+                    // 更新用户列表
+                    users = data.users;
+                    updateUserList();
+                    
+                    // 渲染历史消息
+                    messageList.innerHTML = ''; // 清空初始提示
+                    messages = [];
+                    
+                    if (data.messages.length === 0) {
+                        messageList.innerHTML = `
+                            <div class="text-center text-gray-400 text-sm py-8">
+                                <i class="fa fa-comments-o text-4xl mb-3 block opacity-50"></i>
+                                <p>房间已连接，开始聊天吧！</p>
+                            </div>
+                        `;
+                    } else {
+                        data.messages.forEach(msg => {
+                            messages.push(msg);
+                            renderMessage(msg);
+                        });
+                    }
+                    
+                    showNotification('成功', `已加入房间 ${currentRoomId}`, 'success');
+                    break;
+                    
+                case 'user_joined':
+                    // 有新用户加入
+                    if (!users.includes(data.username)) {
+                        users.push(data.username);
+                        updateUserList();
+                    }
+                    break;
+                    
+                case 'user_left':
+                    // 有用户离开
+                    const index = users.indexOf(data.username);
+                    if (index > -1) {
+                        users.splice(index, 1);
+                        updateUserList();
+                    }
+                    break;
+                    
+                case 'message':
+                    // 收到消息
+                    messages.push(data.message);
+                    renderMessage(data.message);
+                    break;
+            }
+        }
+
+        // 处理访客发送的消息（房主使用）
+        function handleGuestMessage(data, fromUsername) {
+            console.log(`收到来自 ${fromUsername} 的消息:`, data);
+            
+            if (data.type === 'chat') {
+                // 普通聊天消息
+                const message = {
+                    sender: fromUsername,
+                    content: data.content,
+                    timestamp: data.timestamp,
+                    isSystem: false
+                };
+                
+                // 保存到历史记录
+                messages.push(message);
+                
+                // 自己显示
+                renderMessage(message);
+                
+                // 广播给所有其他访客
+                broadcastToGuests({
+                    type: 'message',
+                    message: message
+                }, fromUsername); // 排除发送者自己
+            }
+        }
+
+        // 处理访客离开（房主使用）
+        function handleGuestLeave(username) {
+            // 从连接中删除
+            delete guestConnections[username];
+            
+            // 从用户列表中删除
+            const index = users.indexOf(username);
+            if (index > -1) {
+                users.splice(index, 1);
+                updateUserList();
+            }
+            
+            // 发送系统消息
+            const systemMessage = {
+                sender: '系统',
+                content: `${username} 离开了房间`,
+                timestamp: Date.now(),
+                isSystem: true
+            };
+            messages.push(systemMessage);
+            renderMessage(systemMessage);
+            
+            // 通知所有其他用户
+            broadcastToGuests({
+                type: 'user_left',
+                username: username
+            });
+            
+            // 广播系统消息
+            broadcastToGuests({
+                type: 'message',
+                message: systemMessage
+            });
+        }
+
+        // 广播消息给所有访客（房主使用）
+        function broadcastToGuests(message, excludeUsername = null) {
+            Object.entries(guestConnections).forEach(([username, conn]) => {
+                if (username !== excludeUsername && conn && conn.open) {
+                    conn.send(message);
+                }
+            });
+        }
+
+        // 显示聊天页面
+        function showChatPage() {
+            loginPage.classList.add('hidden');
+            chatPage.classList.remove('hidden');
+            
+            // 更新用户信息
+            currentUsernameElement.textContent = localUsername;
+            userAvatarElement.textContent = localUsername.charAt(0).toUpperCase();
+            currentRoomIdElement.textContent = currentRoomId;
+            
+            // 重置消息列表
+            messageList.innerHTML = `
+                <div class="text-center text-gray-400 text-sm py-8">
+                    <i class="fa fa-comments-o text-4xl mb-3 block opacity-50"></i>
+                    <p>房间已连接，开始聊天吧！</p>
+                </div>
+            `;
+            messages = [];
+            users = [];
+            
+            // 重置输入框
+            messageInput.value = '';
+            autoResizeTextarea.call(messageInput);
+        }
+
+        // 更新用户列表 - 已添加房主标识
+        function updateUserList() {
+            userList.innerHTML = '';
+            onlineCountElement.textContent = users.length;
+            
+            users.forEach(username => {
+                const isSelf = username === localUsername;
+                const isRoomHost = username === hostUsername;
+                
+                const userElement = document.createElement('div');
+                userElement.setAttribute('data-username', username);
+                userElement.className = 'flex items-center gap-2 p-2 rounded-lg hover:bg-gray-100 transition-colors';
+                userElement.innerHTML = `
+                    <div class="w-8 h-8 rounded-full bg-${isSelf ? 'primary' : 'gray'}-100 flex items-center justify-center text-${isSelf ? 'primary' : 'gray'}-600 font-medium">
+                        ${username.charAt(0).toUpperCase()}
+                    </div>
+                    <span class="text-sm font-medium text-gray-700">${username}</span>
+                    ${isSelf ? '<span class="text-xs text-primary ml-auto">(我)</span>' : (isRoomHost ? '<span class="text-xs text-warning ml-auto">(房主)</span>' : '')}
+                `;
+                userList.appendChild(userElement);
+            });
+        }
+
+        // 发送消息
+        function sendMessage(e) {
+            e.preventDefault();
+            
+            const content = messageInput.value.trim();
+            if (!content) return;
+            
+            const message = {
+                sender: localUsername,
+                content: content,
+                timestamp: Date.now(),
+                isSystem: false
+            };
+            
+            if (isHost) {
+                // 房主：自己显示并广播给所有访客
+                messages.push(message);
+                renderMessage(message);
+                
+                broadcastToGuests({
+                    type: 'message',
+                    message: message
+                });
+            } else {
+                // 访客：发送给房主，由房主广播
+                if (hostConnection && hostConnection.open) {
+                    hostConnection.send({
+                        type: 'chat',
+                        content: content,
+                        timestamp: message.timestamp
+                    });
+                    
+                    // 自己也显示
+                    messages.push(message);
+                    renderMessage(message);
+                } else {
+                    showNotification('错误', '连接已断开，无法发送消息', 'danger');
+                }
+            }
+            
+            // 清空输入框并重置高度
+            messageInput.value = '';
+            autoResizeTextarea.call(messageInput);
+            
+            // 聚焦输入框
+            messageInput.focus();
+        }
+
+        // 渲染消息 - 关键：添加 preserve-line-breaks 类保留换行
+        function renderMessage(message) {
+            // 移除初始提示
+            const initialHint = messageList.querySelector('.text-center.text-gray-400');
+            if (initialHint) {
+                initialHint.remove();
+            }
+            
+            const messageElement = document.createElement('div');
+            
+            if (message.isSystem) {
+                // 系统消息
+                messageElement.className = 'text-center my-4';
+                messageElement.innerHTML = `
+                    <span class="inline-block bg-gray-200 text-gray-600 text-xs px-3 py-1 rounded-full">
+                        ${message.content}
+                    </span>
+                `;
+            } else {
+                const isSelf = message.sender === localUsername;
+                const time = new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                
+                messageElement.className = `flex ${isSelf ? 'justify-end' : 'justify-start'} mb-4`;
+                messageElement.innerHTML = `
+                    <div class="flex ${isSelf ? 'flex-row-reverse' : 'flex-row'} items-end gap-2 max-w-[70%]">
+                        <div class="w-8 h-8 rounded-full bg-${isSelf ? 'primary' : 'gray'}-100 flex items-center justify-center text-${isSelf ? 'primary' : 'gray'}-600 font-medium flex-shrink-0">
+                            ${message.sender.charAt(0).toUpperCase()}
+                        </div>
+                        <div>
+                            <div class="text-xs text-gray-500 mb-1 ${isSelf ? 'text-right' : 'text-left'}">
+                                ${isSelf ? '我' : message.sender} · ${time}
+                            </div>
+                            <div class="px-4 py-2 ${isSelf ? 'bg-primary text-white message-bubble-right' : 'bg-white text-gray-800 message-bubble-left shadow-sm'} preserve-line-breaks">
+                                ${escapeHtml(message.content)}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+            
+            messageList.appendChild(messageElement);
+            // 滚动到底部
+            messageList.scrollTop = messageList.scrollHeight;
+        }
+
+        // HTML转义
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // 搜索消息
+        function searchMessages() {
+            const query = searchMessageInput.value.trim().toLowerCase();
+            
+            if (query === '') {
+                clearSearch();
+                return;
+            }
+            
+            clearSearchBtn.classList.remove('hidden');
+            
+            // 过滤消息
+            const filteredMessages = messages.filter(msg => 
+                msg.content.toLowerCase().includes(query) || 
+                msg.sender.toLowerCase().includes(query)
+            );
+            
+            // 重新渲染消息列表
+            messageList.innerHTML = '';
+            
+            if (filteredMessages.length === 0) {
+                messageList.innerHTML = `
+                    <div class="text-center text-gray-400 text-sm py-8">
+                        <i class="fa fa-search text-4xl mb-3 block opacity-50"></i>
+                        <p>没有找到匹配的消息</p>
+                    </div>
+                `;
+            } else {
+                filteredMessages.forEach(msg => renderMessage(msg));
+            }
+        }
+
+        // 清除搜索
+        function clearSearch() {
+            searchMessageInput.value = '';
+            clearSearchBtn.classList.add('hidden');
+            
+            // 重新渲染所有消息
+            messageList.innerHTML = '';
+            if (messages.length === 0) {
+                messageList.innerHTML = `
+                    <div class="text-center text-gray-400 text-sm py-8">
+                        <i class="fa fa-comments-o text-4xl mb-3 block opacity-50"></i>
+                        <p>房间已连接，开始聊天吧！</p>
+                    </div>
+                `;
+            } else {
+                messages.forEach(msg => renderMessage(msg));
+            }
+        }
+
+        // 复制房间信息
+        function copyRoomInfo() {
+            const info = `房间号: ${currentRoomId}\n密码: ${currentRoomPassword}`;
+            navigator.clipboard.writeText(info).then(() => {
+                showNotification('成功', '房间信息已复制到剪贴板', 'success');
+            }).catch(() => {
+                showNotification('错误', '复制失败，请手动复制', 'danger');
+            });
+        }
+
+        // 离开房间
+        function leaveRoom() {
+            if (isHost) {
+                // 房主：关闭所有访客连接
+                Object.values(guestConnections).forEach(conn => {
+                    if (conn && conn.open) {
+                        conn.close();
+                    }
+                });
+                guestConnections = {};
+            } else {
+                // 访客：关闭与房主的连接
+                if (hostConnection && hostConnection.open) {
+                    hostConnection.close();
+                    hostConnection = null;
+                }
+            }
+            
+            // 关闭 Peer 连接
+            if (peer) {
+                peer.destroy();
+            }
+            
+            // 清理状态
+            messages = [];
+            users = [];
+            peer = null;
+            isHost = false;
+            hostUsername = ''; // 清空房主用户名
+            
+            // 切换回登录页面
+            chatPage.classList.add('hidden');
+            loginPage.classList.remove('hidden');
+            
+            // 重置表单
+            createRoomForm.classList.add('hidden');
+            joinRoomForm.classList.add('hidden');
+            createRoomPasswordInput.value = '';
+            joinRoomIdInput.value = '';
+            joinRoomPasswordInput.value = '';
+            
+            // 显示离开通知（除非被抑制）
+            if (!suppressLeaveNotification) {
+                showNotification('提示', '已离开房间', 'info');
+            }
+            
+            // 重置抑制标志
+            suppressLeaveNotification = false;
+        }
+
+        // 显示通知
+        function showNotification(title, message, type = 'info') {
+            notificationTitle.textContent = title;
+            notificationMessage.textContent = message;
+            
+            // 设置图标和颜色
+            notificationIcon.className = 'w-8 h-8 rounded-full flex items-center justify-center';
+            switch (type) {
+                case 'success':
+                    notificationIcon.classList.add('bg-success/10', 'text-success');
+                    notificationIcon.innerHTML = '<i class="fa fa-check-circle"></i>';
+                    break;
+                case 'danger':
+                    notificationIcon.classList.add('bg-danger/10', 'text-danger');
+                    notificationIcon.innerHTML = '<i class="fa fa-exclamation-circle"></i>';
+                    break;
+                case 'warning':
+                    notificationIcon.classList.add('bg-warning/10', 'text-warning');
+                    notificationIcon.innerHTML = '<i class="fa fa-exclamation-triangle"></i>';
+                    break;
+                default:
+                    notificationIcon.classList.add('bg-primary/10', 'text-primary');
+                    notificationIcon.innerHTML = '<i class="fa fa-info-circle"></i>';
+            }
+            
+            // 显示通知
+            notification.classList.remove('translate-x-full');
+            
+            // 3秒后自动隐藏
+            setTimeout(hideNotification, 3000);
+        }
+
+        // 隐藏通知
+        function hideNotification() {
+            notification.classList.add('translate-x-full');
+        }
+
+        // 页面关闭时离开房间
+        window.addEventListener('beforeunload', () => {
+            if (peer && !peer.destroyed) {
+                if (isHost) {
+                    // 房主：关闭所有访客连接
+                    Object.values(guestConnections).forEach(conn => {
+                        if (conn && conn.open) {
+                            conn.close();
+                        }
+                    });
+                } else {
+                    // 访客：关闭与房主的连接
+                    if (hostConnection && hostConnection.open) {
+                        hostConnection.close();
+                    }
+                }
+                
+                // 关闭 Peer 连接
+                peer.destroy();
+            }
+        });
+    </script>
+</body>
+</html>
